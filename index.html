@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b5394">
+<title>Catasto Toscana</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root { --rt:#0b5394; --rt-dark:#073763; --bg:#fff; --txt:#1c1c1c; --muted:#5f6b7a; --line:#dde3ea; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; font-family:"Titillium Web",system-ui,-apple-system,Segoe UI,Roboto,sans-serif; color:var(--txt); }
+  #map { position:absolute; inset:0; }
+  header {
+    position:absolute; top:0; left:0; right:0; z-index:1000;
+    background:var(--rt); color:#fff; display:flex; align-items:center; gap:8px;
+    padding:calc(env(safe-area-inset-top) + 8px) 10px 8px;
+    box-shadow:0 2px 6px rgba(0,0,0,.25);
+  }
+  header h1 { font-size:17px; margin:0; font-weight:600; white-space:nowrap; }
+  header form { flex:1; display:flex; min-width:0; }
+  header input { flex:1; min-width:0; border:0; border-radius:4px 0 0 4px; padding:7px 9px; font-size:15px; }
+  header button, .btn {
+    border:0; background:#fff; color:var(--rt); font-weight:600; padding:7px 10px; font-size:15px; cursor:pointer;
+  }
+  header form button { border-radius:0 4px 4px 0; }
+  #btnLayers { border-radius:4px; }
+  #map { top:0; }
+  .leaflet-top { top:calc(env(safe-area-inset-top) + 54px); }
+
+  /* pannello layer */
+  #panel {
+    position:absolute; z-index:1001; top:calc(env(safe-area-inset-top) + 54px); right:8px;
+    width:min(320px, calc(100vw - 16px)); max-height:calc(100% - 80px); overflow:auto;
+    background:var(--bg); border-radius:8px; box-shadow:0 4px 18px rgba(0,0,0,.25); padding:10px 12px; display:none;
+  }
+  #panel.open { display:block; }
+  #panel h2 { font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--rt); margin:12px 0 6px; }
+  #panel h2:first-child { margin-top:2px; }
+  #panel label { display:flex; align-items:center; gap:8px; padding:5px 0; font-size:15px; cursor:pointer; }
+  #panel input[type=range] { width:100%; }
+  #panel small { color:var(--muted); display:block; font-size:12px; line-height:1.35; }
+
+  #hint {
+    position:absolute; z-index:999; left:50%; transform:translateX(-50%);
+    bottom:calc(env(safe-area-inset-bottom) + 22px); background:rgba(7,55,99,.92); color:#fff;
+    padding:7px 12px; border-radius:16px; font-size:14px; pointer-events:none; transition:opacity .3s; white-space:nowrap;
+  }
+
+  /* modale */
+  #modal { position:fixed; inset:0; z-index:2000; background:rgba(0,0,0,.45); display:none; align-items:flex-end; justify-content:center; }
+  #modal.open { display:flex; }
+  #modal .box {
+    background:var(--bg); width:100%; max-width:640px; max-height:85vh; display:flex; flex-direction:column;
+    border-radius:14px 14px 0 0; box-shadow:0 -4px 24px rgba(0,0,0,.3); padding-bottom:env(safe-area-inset-bottom);
+  }
+  @media (min-width:700px){ #modal{align-items:center;} #modal .box{border-radius:12px;} }
+  #modal .head { display:flex; align-items:center; gap:8px; padding:12px 14px; border-bottom:1px solid var(--line); }
+  #modal .head h3 { margin:0; font-size:18px; color:var(--rt-dark); flex:1; }
+  #modal .head button { background:none; border:0; font-size:26px; line-height:1; color:var(--muted); cursor:pointer; }
+  #modal .body { overflow:auto; padding:10px 14px 16px; }
+  .sec { margin:6px 0 16px; }
+  .sec h4 { margin:0 0 6px; font-size:14px; color:#fff; background:var(--rt); padding:5px 8px; border-radius:4px; }
+  table.kv { width:100%; border-collapse:collapse; font-size:14px; }
+  table.kv td { border-bottom:1px solid var(--line); padding:5px 4px; vertical-align:top; word-break:break-word; }
+  table.kv td:first-child { color:var(--muted); width:42%; }
+  .empty { color:var(--muted); font-size:14px; font-style:italic; }
+  .coords { font-size:12px; color:var(--muted); margin-bottom:8px; }
+  iframe.gfi { width:100%; min-height:160px; border:1px solid var(--line); border-radius:4px; }
+  .spinner { width:26px; height:26px; border:3px solid var(--line); border-top-color:var(--rt); border-radius:50%; animation:sp 0.8s linear infinite; margin:18px auto; }
+  @keyframes sp { to { transform:rotate(360deg); } }
+  .links a { color:var(--rt); font-size:13px; margin-right:12px; }
+  table.crs { width:100%; border-collapse:collapse; font-size:13px; }
+  table.crs td { border-bottom:1px solid var(--line); padding:5px 4px; vertical-align:middle; }
+  table.crs td.n { color:var(--muted); width:40%; line-height:1.25; }
+  table.crs td.n b { color:var(--txt); font-weight:600; display:block; }
+  table.crs td.v { font-family:ui-monospace,Menlo,Consolas,monospace; word-break:break-all; }
+  table.crs td.c { width:34px; text-align:right; }
+  table.crs button { border:1px solid var(--line); background:#fff; border-radius:4px; padding:3px 6px; cursor:pointer; font-size:13px; }
+  details.crsbox summary { cursor:pointer; font-size:14px; color:#fff; background:var(--rt); padding:5px 8px; border-radius:4px; list-style:none; }
+  details.crsbox summary::after { content:" ▾"; }
+  details.crsbox[open] summary::after { content:" ▴"; }
+  .note { font-size:11px; color:var(--muted); margin-top:4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Catasto Toscana</h1>
+  <form id="search">
+    <input id="q" type="search" placeholder="Cerca indirizzo o comune…" autocomplete="off">
+    <button type="submit" aria-label="Cerca">🔍</button>
+  </form>
+  <button id="btnLayers" aria-label="Layer">☰</button>
+</header>
+
+<div id="map"></div>
+
+<div id="panel" aria-label="Layer">
+  <h2>Mappa di base</h2>
+  <label><input type="radio" name="base" value="osm" checked> OpenStreetMap</label>
+  <label><input type="radio" name="base" value="sat"> Satellite (Esri)</label>
+  <label><input type="radio" name="base" value="light"> Chiara (CARTO)</label>
+
+  <h2>Catasto – Regione Toscana</h2>
+  <label><input type="checkbox" data-layer="rt_fabbr" checked> Fabbricati</label>
+  <label><input type="checkbox" data-layer="rt_part" checked> Particelle catastali</label>
+  <label><input type="checkbox" data-layer="rt_etich"> Numeri di particella</label>
+  <label><input type="checkbox" data-layer="rt_fogli"> Fogli catastali</label>
+  <label><input type="checkbox" data-layer="rt_demaniali"> Particelle demaniali</label>
+  <label><input type="checkbox" data-layer="rt_entilocali"> Proprietà enti locali</label>
+  <label><input type="checkbox" data-layer="rt_erp"> Edilizia residenziale pubblica</label>
+  <small>Geoscopio WMS (dati AdE Catasto Terreni). Visibili da scala 1:20.000 circa.</small>
+
+  <h2>Catasto – Agenzia Entrate</h2>
+  <label><input type="checkbox" data-layer="ade_part"> Particelle (INSPIRE)</label>
+  <label><input type="checkbox" data-layer="ade_fabbr"> Fabbricati</label>
+  <label><input type="checkbox" data-layer="ade_vest"> Vestizioni</label>
+  <small>Servizio nazionale, più aggiornato ma più lento.</small>
+
+  <h2>Indirizzi</h2>
+  <label><input type="checkbox" data-layer="civici" checked> Numeri civici</label>
+  <label><input type="checkbox" data-layer="strade"> Strade (Iter.Net)</label>
+  <small>Geoscopio – Infrastrutture e presidi.</small>
+
+  <h2>Trasparenza layer catastali</h2>
+  <input id="opacity" type="range" min="0.2" max="1" step="0.05" value="0.9">
+</div>
+
+<div id="hint">Avvicinati per vedere i fabbricati</div>
+
+<div id="modal" role="dialog" aria-modal="true">
+  <div class="box">
+    <div class="head"><h3>Dati catastali</h3><button id="close" aria-label="Chiudi">×</button></div>
+    <div class="body" id="mbody"></div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/proj4@2.12.1/dist/proj4.js"></script>
+<script>
+/* ===== Configurazione ===== */
+// Se il browser blocca le richieste per CORS, imposta un proxy (es. Netlify Function):
+// const PROXY = '/.netlify/functions/proxy?url=';
+const PROXY = '';
+
+const RT_CATASTO = 'https://www502.regione.toscana.it/ows_catasto/com.rt.wms.RTmap/ows?map=owscatasto&map_resolution=91&';
+const RT_INFRA   = 'https://www502.regione.toscana.it/ows_infrastrutture_presidi/com.rt.wms.RTmap/ows?map=owsinfrastrutturepresidi&map_resolution=91&';
+const ADE        = 'https://wms.cartografia.agenziaentrate.gov.it/inspire/wms/ows01.php';
+
+const TOSCANA = L.latLngBounds([42.20, 9.60], [44.50, 12.45]);
+const MIN_ZOOM_DATI = 15;
+
+/* ===== Mappa ===== */
+const map = L.map('map', {
+  center:[43.45, 11.05], zoom:8, minZoom:7, maxZoom:20,
+  maxBounds:TOSCANA.pad(0.3), zoomControl:true
+});
+map.attributionControl.setPrefix('');
+
+const bases = {
+  osm: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:20, maxNativeZoom:19, attribution:'© OpenStreetMap'}),
+  sat: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom:20, maxNativeZoom:19, attribution:'© Esri'}),
+  light: L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {maxZoom:20, attribution:'© OpenStreetMap © CARTO'})
+};
+let currentBase = bases.osm.addTo(map);
+
+const wms = (url, layers, extra={}) => L.tileLayer.wms(url, Object.assign({
+  layers, format:'image/png', transparent:true, version:'1.3.0', styles:'',
+  maxZoom:20, tileSize:512, zIndex:400
+}, extra));
+
+const overlays = {
+  rt_part:      wms(RT_CATASTO, 'rt_cat.idcatpart.rt', {attribution:'Regione Toscana – Geoscopio / AdE'}),
+  rt_fabbr:     wms(RT_CATASTO, 'rt_cat.idcatfabbr.rt', {zIndex:410}),
+  rt_etich:     wms(RT_CATASTO, 'rt_cat.idetichettecatpart.rt', {zIndex:420}),
+  rt_fogli:     wms(RT_CATASTO, 'rt_cat.idcatbdfog.rt', {zIndex:395}),
+  rt_demaniali: wms(RT_CATASTO, 'rt_cat.idcatpart.aree_demaniali.rt', {zIndex:405}),
+  rt_entilocali:wms(RT_CATASTO, 'rt_cat.idcatpart.proprieta_enti_locali.rt', {zIndex:405}),
+  rt_erp:       wms(RT_CATASTO, 'rt_cat.idcatpart.edilizia_residenziale_pubblica.rt', {zIndex:405}),
+  ade_part:     wms(ADE, 'CP.CadastralParcel', {zIndex:430, attribution:'Agenzia delle Entrate CC BY 4.0'}),
+  ade_fabbr:    wms(ADE, 'fabbricati', {zIndex:431}),
+  ade_vest:     wms(ADE, 'vestizioni', {zIndex:432}),
+  strade:       wms(RT_INFRA, 'rt_itnt.strade', {zIndex:440, attribution:'Regione Toscana – Iter.Net'}),
+  civici:       wms(RT_INFRA, 'rt_itnt.civici', {zIndex:450})
+};
+const CATASTALI = ['rt_part','rt_fabbr','rt_etich','rt_fogli','rt_demaniali','rt_entilocali','rt_erp','ade_part','ade_fabbr','ade_vest'];
+
+document.querySelectorAll('#panel input[data-layer]').forEach(cb => {
+  const lyr = overlays[cb.dataset.layer];
+  if (cb.checked) lyr.addTo(map);
+  cb.addEventListener('change', () => cb.checked ? lyr.addTo(map) : map.removeLayer(lyr));
+});
+document.querySelectorAll('#panel input[name=base]').forEach(r => r.addEventListener('change', () => {
+  map.removeLayer(currentBase); currentBase = bases[r.value].addTo(map); currentBase.bringToBack();
+}));
+document.getElementById('opacity').addEventListener('input', e => {
+  CATASTALI.forEach(k => overlays[k].setOpacity(+e.target.value));
+});
+
+const panel = document.getElementById('panel');
+document.getElementById('btnLayers').onclick = () => panel.classList.toggle('open');
+map.on('click', () => panel.classList.remove('open'));
+
+const hint = document.getElementById('hint');
+const updHint = () => { hint.style.opacity = map.getZoom() < MIN_ZOOM_DATI ? 1 : 0; };
+map.on('zoomend', updHint); updHint();
+
+/* ===== Ricerca indirizzo (Nominatim, limitata alla Toscana) ===== */
+document.getElementById('search').addEventListener('submit', async e => {
+  e.preventDefault();
+  const q = document.getElementById('q').value.trim();
+  if (!q) return;
+  const vb = [TOSCANA.getWest(), TOSCANA.getNorth(), TOSCANA.getEast(), TOSCANA.getSouth()].join(',');
+  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=it&bounded=1&viewbox=${vb}&q=${encodeURIComponent(q)}`;
+  try {
+    const r = await fetch(url, {headers:{'Accept-Language':'it'}});
+    const [hit] = await r.json();
+    if (!hit) return alert('Nessun risultato in Toscana');
+    map.setView([+hit.lat, +hit.lon], hit.type === 'house' || hit.addresstype === 'building' ? 19 : 16);
+    document.getElementById('q').blur();
+  } catch { alert('Ricerca non disponibile'); }
+});
+
+/* ===== GetFeatureInfo ===== */
+function gfiParams(layers, infoFormat, latlng) {
+  // finestra 101x101 px centrata sul click, in EPSG:3857 (WMS 1.3.0 → asse x,y)
+  const size = 101, half = 50;
+  const p = map.project(latlng, map.getZoom());
+  const sw = map.unproject([p.x - half, p.y + half], map.getZoom());
+  const ne = map.unproject([p.x + half, p.y - half], map.getZoom());
+  const a = L.CRS.EPSG3857.project(sw), b = L.CRS.EPSG3857.project(ne);
+  return new URLSearchParams({
+    SERVICE:'WMS', VERSION:'1.3.0', REQUEST:'GetFeatureInfo',
+    LAYERS:layers, QUERY_LAYERS:layers, STYLES:'', CRS:'EPSG:3857',
+    BBOX:[a.x, a.y, b.x, b.y].join(','), WIDTH:size, HEIGHT:size, I:half, J:half,
+    INFO_FORMAT:infoFormat, FEATURE_COUNT:10, FORMAT:'image/png'
+  }).toString();
+}
+const join = (base, qs) => base + (base.includes('?') ? (/[?&]$/.test(base) ? '' : '&') : '?') + qs;
+
+// Parser generico per il GML di MapServer: <xxx_layer><xxx_feature><attr>val</attr>…
+function parseMsGml(text) {
+  const doc = new DOMParser().parseFromString(text, 'text/xml');
+  if (doc.querySelector('parsererror')) return null;
+  const out = [];
+  for (const el of doc.getElementsByTagName('*')) {
+    if (!/_feature$/i.test(el.localName)) continue;
+    const props = {};
+    for (const c of el.children) {
+      if (c.children.length || /boundedBy|geometry|msGeometry/i.test(c.localName)) continue;
+      const v = c.textContent.trim();
+      if (v !== '') props[c.localName] = v;
+    }
+    out.push({layer: el.localName.replace(/_feature$/i,''), props});
+  }
+  return out;
+}
+
+// Mappa nomi campo → etichette leggibili (i non mappati restano com'è)
+const LABELS = {
+  COMUNE:'Comune', CODCOM:'Codice comune', COD_COMUNE:'Codice comune', NOME_COMUNE:'Comune', DESCCOM:'Comune',
+  FOGLIO:'Foglio', NUMFOG:'Foglio', ALLEGATO:'Allegato', SVILUPPO:'Sviluppo', SEZIONE:'Sezione',
+  PARTICELLA:'Particella', NUMPART:'Particella', NUMERO:'Numero', MAPPALE:'Mappale',
+  AREA:'Area (m²)', SUPERFICIE:'Superficie (m²)', SHAPE_AREA:'Area (m²)', PERIMETRO:'Perimetro (m)',
+  TIPO:'Tipo', DATA_AGG:'Aggiornamento', DATAAGG:'Aggiornamento',
+  TOPONIMO:'Via', DUG:'Specie', DENOMINAZIONE:'Denominazione', NUMCIV:'Civico', ESPCIV:'Esponente', TIPCIV:'Tipo civico'
+};
+const label = k => LABELS[k.toUpperCase()] || k.replace(/_/g,' ').replace(/^\w/, c => c.toUpperCase());
+
+function tableHtml(props) {
+  const rows = Object.entries(props).map(([k,v]) => `<tr><td>${esc(label(k))}</td><td>${esc(v)}</td></tr>`).join('');
+  return `<table class="kv">${rows}</table>`;
+}
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+// Prova GML via fetch (CORS); se bloccato ripiega su iframe text/html (non soggetto a CORS)
+async function querySection(title, base, layers, latlng) {
+  const sec = document.createElement('div');
+  sec.className = 'sec';
+  sec.innerHTML = `<h4>${esc(title)}</h4><div class="spinner"></div>`;
+  mbody.appendChild(sec);
+  const content = html => { sec.innerHTML = `<h4>${esc(title)}</h4>` + html; };
+
+  const gmlUrl = join(base, gfiParams(layers, 'text/gml', latlng));
+  const htmlUrl = join(base, gfiParams(layers, 'text/html', latlng));
+  try {
+    const r = await fetch(PROXY ? PROXY + encodeURIComponent(gmlUrl) : gmlUrl);
+    if (!r.ok) throw new Error(r.status);
+    const feats = parseMsGml(await r.text());
+    if (!feats) throw new Error('parse');
+    if (!feats.length) return content('<p class="empty">Nessun elemento in questo punto.</p>'), 0;
+    content(feats.map(f =>
+      `<div style="margin-bottom:8px"><div class="coords">${esc(layerName(f.layer))}</div>${tableHtml(f.props)}</div>`
+    ).join(''));
+    return feats.length;
+  } catch {
+    content(`<iframe class="gfi" src="${esc(htmlUrl)}" loading="lazy"></iframe>
+      <div class="links"><a href="${esc(htmlUrl)}" target="_blank" rel="noopener">Apri risposta</a></div>`);
+    return -1;
+  }
+}
+const LAYER_NAMES = {
+  'rt_cat.idcatfabbr.rt':'Fabbricato', 'rt_cat.idcatpart.rt':'Particella',
+  'rt_itnt.civici':'Numero civico', 'CP.CadastralParcel':'Particella (AdE)'
+};
+const layerName = n => LAYER_NAMES[n] || n;
+
+const modal = document.getElementById('modal'), mbody = document.getElementById('mbody');
+let marker;
+/* ===== Sistemi di riferimento (proj4) ===== */
+const GB_TOWGS84 = '+towgs84=-104.1,-49.1,-9.9,0.971,-2.917,0.714,-11.68'; // parametri medi Italia (IGM)
+proj4.defs([
+  ['EPSG:3003',  `+proj=tmerc +lat_0=0 +lon_0=9 +k=0.9996 +x_0=1500000 +y_0=0 +ellps=intl ${GB_TOWGS84} +units=m +no_defs`],
+  ['EPSG:3004',  `+proj=tmerc +lat_0=0 +lon_0=15 +k=0.9996 +x_0=2520000 +y_0=0 +ellps=intl ${GB_TOWGS84} +units=m +no_defs`],
+  ['EPSG:23032', '+proj=utm +zone=32 +ellps=intl +towgs84=-87,-98,-121,0,0,0,0 +units=m +no_defs'],
+  ['EPSG:25832', '+proj=utm +zone=32 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs'],
+  ['EPSG:6707',  '+proj=utm +zone=32 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs'],
+  ['EPSG:6708',  '+proj=utm +zone=33 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs'],
+  ['EPSG:32632', '+proj=utm +zone=32 +datum=WGS84 +units=m +no_defs'],
+  ['EPSG:32633', '+proj=utm +zone=33 +datum=WGS84 +units=m +no_defs']
+]);
+
+const CRS_LIST = [
+  {code:'EPSG:4326', name:'WGS84 – gradi decimali', fmt:([x,y]) => `${y.toFixed(7)}, ${x.toFixed(7)}`, geo:true},
+  {code:'EPSG:4326', name:'WGS84 – gradi, primi, secondi', fmt:([x,y]) => `${dms(y,'N','S')} ${dms(x,'E','O')}`, geo:true, label:'DMS'},
+  {code:'EPSG:6706', name:'RDN2008 / ETRF2000 geografiche', fmt:([x,y]) => `${y.toFixed(7)}, ${x.toFixed(7)}`, geo:true},
+  {code:'EPSG:6707', name:'RDN2008 / UTM 32N', note:'riferimento ufficiale nazionale'},
+  {code:'EPSG:6708', name:'RDN2008 / UTM 33N'},
+  {code:'EPSG:25832', name:'ETRS89 / UTM 32N'},
+  {code:'EPSG:32632', name:'WGS84 / UTM 32N'},
+  {code:'EPSG:32633', name:'WGS84 / UTM 33N'},
+  {code:'EPSG:3003', name:'Monte Mario / Gauss-Boaga Ovest', note:'storico CTR Toscana'},
+  {code:'EPSG:3004', name:'Monte Mario / Gauss-Boaga Est'},
+  {code:'EPSG:23032', name:'ED50 / UTM 32N'},
+  {code:'EPSG:3857', name:'Web Mercator (pseudo)'}
+];
+
+function dms(v, pos, neg) {
+  const s = v < 0 ? neg : pos; v = Math.abs(v);
+  let d = Math.floor(v), mF = (v - d) * 60, m = Math.floor(mF), sec = (mF - m) * 60;
+  if (sec >= 59.995) { sec = 0; m++; } if (m === 60) { m = 0; d++; }
+  return `${d}°${String(m).padStart(2,'0')}′${sec.toFixed(2).padStart(5,'0')}″${s}`;
+}
+
+function crsHtml(latlng) {
+  const ll = [latlng.lng, latlng.lat];
+  const rows = CRS_LIST.map((c, i) => {
+    let txt;
+    try {
+      const p = c.code === 'EPSG:4326' || c.code === 'EPSG:6706' ? ll : proj4('EPSG:4326', c.code, ll);
+      txt = c.fmt ? c.fmt(p) : `E ${p[0].toFixed(2)}  N ${p[1].toFixed(2)}`;
+    } catch { txt = 'n.d.'; }
+    const sub = c.label ? '' : `<br>${c.code}`;
+    return `<tr><td class="n"><b>${esc(c.name)}</b>${c.note ? esc(c.note) : ''}${sub}</td>
+      <td class="v" id="crs${i}">${esc(txt)}</td>
+      <td class="c"><button data-copy="crs${i}" aria-label="Copia">⧉</button></td></tr>`;
+  }).join('');
+  return `<details class="crsbox sec" open><summary>Coordinate del punto</summary>
+    <table class="crs">${rows}</table>
+    <div class="note">Trasformazioni con proj4 e parametri a 7 parametri medi: per Gauss-Boaga ed ED50 l'errore può arrivare a qualche metro (per precisione catastale servono i grigliati IGM).</div>
+  </details>`;
+}
+
+document.addEventListener('click', async e => {
+  const b = e.target.closest('button[data-copy]');
+  if (!b) return;
+  const t = document.getElementById(b.dataset.copy).textContent;
+  try { await navigator.clipboard.writeText(t); b.textContent = '✓'; setTimeout(() => b.textContent = '⧉', 1200); }
+  catch { prompt('Copia:', t); }
+});
+
+function openModal(latlng) {
+  mbody.innerHTML = crsHtml(latlng);
+  modal.classList.add('open');
+}
+const closeModal = () => { modal.classList.remove('open'); if (marker) map.removeLayer(marker); };
+document.getElementById('close').onclick = closeModal;
+modal.addEventListener('click', e => { if (e.target === modal) closeModal(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+
+map.on('click', async e => {
+  if (map.getZoom() < MIN_ZOOM_DATI) {
+    map.setView(e.latlng, MIN_ZOOM_DATI + 2);
+    return;
+  }
+  if (marker) map.removeLayer(marker);
+  marker = L.circleMarker(e.latlng, {radius:7, color:'#fff', weight:2, fillColor:'#d9364f', fillOpacity:1}).addTo(map);
+  openModal(e.latlng);
+
+  const jobs = [
+    querySection('Fabbricato', RT_CATASTO, 'rt_cat.idcatfabbr.rt', e.latlng),
+    querySection('Particella catastale', RT_CATASTO, 'rt_cat.idcatpart.rt', e.latlng)
+  ];
+  if (map.hasLayer(overlays.civici)) jobs.push(querySection('Numeri civici vicini', RT_INFRA, 'rt_itnt.civici', e.latlng));
+  if (map.hasLayer(overlays.ade_part)) jobs.push(querySection('Agenzia Entrate', ADE, 'CP.CadastralParcel', e.latlng));
+  await Promise.all(jobs);
+});
+
+// Geolocalizzazione: pulsante rapido
+const Locate = L.Control.extend({
+  options:{position:'topleft'},
+  onAdd(){
+    const b = L.DomUtil.create('a','leaflet-bar');
+    b.href='#'; b.title='La mia posizione'; b.textContent='◎';
+    Object.assign(b.style,{width:'34px',height:'34px',lineHeight:'34px',textAlign:'center',background:'#fff',fontSize:'20px',display:'block',color:'#073763',textDecoration:'none'});
+    L.DomEvent.on(b,'click',ev=>{ L.DomEvent.stop(ev); map.locate({setView:true, maxZoom:18}); });
+    return b;
+  }
+});
+map.addControl(new Locate());
+map.on('locationerror', () => alert('Posizione non disponibile'));
+</script>
+</body>
+</html>
